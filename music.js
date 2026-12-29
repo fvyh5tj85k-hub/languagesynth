@@ -64,21 +64,24 @@
     constructor(params) { this.params = params; this.enabled = true; this.overrides = new Map(); }
     manual(key, value, beat) {
       this.params[key] = value;
-      if (key in TRACKS) this.overrides.set(key, { value, until: beat + 8, duration: 4 });
+      if (key in TRACKS) this.overrides.set(key, { value, until: Infinity, duration: 4, sticky: true });
     }
-    toggle(enabled, beat) {
-      this.enabled = enabled;
-      if (enabled) Object.keys(TRACKS).forEach(key => this.overrides.set(key, { value: this.params[key], until: beat, duration: 4 }));
+    toggle(enabled, beat) { this.enabled = enabled; if (enabled) this.resume(beat); }
+    resume(beat) {
+      Object.keys(TRACKS).forEach(key => this.overrides.set(key, { value: this.params[key], until: beat, duration: 4 }));
     }
-    update(beat) {
+    transition(beat) {
+      Object.keys(TRACKS).forEach(key => { if (!this.overrides.get(key)?.sticky) this.overrides.set(key, { value: this.params[key], until: beat, duration: 4 }); });
+    }
+    update(beat, clock = beat) {
       if (!this.enabled) return;
       Object.keys(TRACKS).forEach(key => {
         let value = trajectory(key, beat);
         const hand = this.overrides.get(key);
         if (hand) {
-          if (beat <= hand.until) value = hand.value;
-          else if (beat < hand.until + hand.duration) {
-            const t = EASING.smoothstep((beat - hand.until) / hand.duration);
+          if (clock <= hand.until) value = hand.value;
+          else if (clock < hand.until + hand.duration) {
+            const t = EASING.smoothstep((clock - hand.until) / hand.duration);
             value = hand.value + (value - hand.value) * t;
           } else this.overrides.delete(key);
         }
@@ -231,25 +234,37 @@
       this.audit = []; this.onEvent = options.onEvent || (() => {}); this.onPattern = options.onPattern || (() => {});
       this.onState = options.onState || (() => {}); this.apply = options.apply || (() => {});
       this.stoppedBeat = 0; this.loop = true; this.finishing = false;
+      this.clockTick = 0; this.scoreEpoch = 0; this.pendingAct = null; this.pendingDisplay = null; this.holding = false; this.heldAct = null; this.rhythmEnabled = true; this.sequences = null;
     }
     position(time = this.context.currentTime) {
       if (!this.playing) return this.stoppedBeat;
       const segment = [...this.segments].reverse().find(s => s.time <= time);
       return segment ? segment.beat + Math.max(0, time - segment.time) / segment.secondsPerBeat : this.tick / 4;
     }
+    controlBeat(time = this.context.currentTime) {
+      const segment = [...this.segments].reverse().find(s => s.time <= time);
+      return segment ? segment.clockBeat + Math.max(0, time - segment.time) / segment.secondsPerBeat : this.clockTick / 4;
+    }
+    requestAct(bar) {
+      if (!this.playing || this.mode !== 'dialogue') { this.start('dialogue', bar); return; }
+      this.pendingAct = bar; this.onState();
+    }
+    holdAct(enabled) { this.holding = enabled; this.heldAct = ACTS.indexOf(actAt(this.position())); this.onState(); }
     start(mode = 'dialogue', bar = 0) {
       if (this.playing && this.mode === mode) return;
       this.stop(); this.mode = mode; this.tick = bar * 16; this.stoppedBeat = bar * 4;
-      this.score.reset(); this.automation.reset(); this.lastAct = null; this.audit = []; this.finishing = false;
+      this.automation.overrides.forEach((value,key) => { if (!value.sticky) this.automation.overrides.delete(key); });
+      this.score.reset(); this.lastAct = null; this.audit = []; this.finishing = false;
+      this.clockTick = 0; this.scoreEpoch = 0; this.pendingAct = null; this.pendingDisplay = null;
       this.nextTime = this.context.currentTime + 0.06; this.playing = true;
       if (mode === 'dialogue') this.automation.update(this.tick / 4);
       this.apply(); this.schedule(); this.timer = setInterval(() => this.schedule(), 25); this.onState();
     }
-    seek(bar) { const mode = this.mode; this.stop(); this.mode = mode; this.start('dialogue', bar); }
+    seek(bar) { this.requestAct(bar); }
     stop() {
       this.stoppedBeat = this.playing ? this.position() : this.stoppedBeat;
-      this.playing = false; clearInterval(this.timer); this.timer = null;
-      this.queue = []; this.segments = []; this.audio.stopAll(); this.onState();
+      this.playing = false; this.holding = false; this.heldAct = null; clearInterval(this.timer); this.timer = null;
+      this.queue = []; this.segments = []; this.pendingAct = null; this.pendingDisplay = null; this.audio.stopAll(); this.onState();
     }
     restart(seed = this.score.seed) {
       const wasPlaying = this.playing, mode = this.mode;
@@ -263,14 +278,29 @@
       if (!this.playing || this.finishing) return;
       const now = this.context.currentTime;
       this.automationBeat = this.position(now);
-      if (this.mode === 'dialogue') this.automation.update(this.automationBeat);
+      if (this.mode === 'dialogue') this.automation.update(this.automationBeat, this.controlBeat(now));
       this.apply();
       // Recover from a blocked main thread without launching a burst of past notes.
       if (this.nextTime < now - 0.2) {
         const skip = Math.ceil((now - this.nextTime) / (60 / this.params.bpm / 2)) * 2;
-        this.tick += skip; this.nextTime = now + 0.04;
+        this.tick += skip; this.clockTick += skip; this.nextTime = now + 0.04;
       }
       while (this.nextTime < now + 0.12) {
+        if (this.mode === 'dialogue' && this.tick % 16 === 0) {
+          let destination = this.pendingAct;
+          if (destination === null && this.holding) {
+            const held = ACTS[this.heldAct ?? ACTS.indexOf(actAt(Math.max(0, this.tick / 4 - 0.01)))];
+            if (this.tick / 16 % TOTAL_BARS >= held.end || this.tick / 16 % TOTAL_BARS < held.start) destination = held.start;
+          }
+          if (destination !== null) {
+            this.tick = Math.floor(this.tick / (TOTAL_BARS * 16)) * TOTAL_BARS * 16 + destination * 16;
+            this.scoreEpoch++; this.score.cache.clear(); this.lastAct = null;
+            if (this.holding) this.heldAct = ACTS.indexOf(actAt(destination * 4));
+            this.pendingDisplay = { bar: destination, time: this.nextTime }; this.pendingAct = null;
+            this.automation.transition(this.clockTick / 4);
+            this.queue.push({ kind: 'act', time: this.nextTime, bar: destination }); this.onState();
+          }
+        }
         if (this.mode === 'dialogue' && !this.loop && this.tick >= TOTAL_BARS * 16) {
           this.finishing = true;
           this.queue.push({ kind: 'finish', time: this.nextTime });
@@ -283,22 +313,24 @@
           if (this.patternMode === 'auto' && act.name !== this.lastAct) this.setPattern(act.pattern, false);
           this.lastAct = act.name;
         }
-        this.segments.push({ time, beat: this.tick / 4, secondsPerBeat });
+        this.segments.push({ time, beat: this.tick / 4, clockBeat: this.clockTick / 4, secondsPerBeat });
         if (this.segments.length > 32) this.segments.shift();
         const hits = [];
         const ending = this.mode === 'dialogue' && bar >= 46;
         this.pattern.forEach((row, i) => {
-          if (row[step] && !ending) { this.audio.drums.play(['kick', 'snare', 'hat', 'clap'][i], time); hits.push(i); }
+          if (this.rhythmEnabled && row[step] && !ending) { this.audio.drums.play(['kick', 'snare', 'hat', 'clap'][i], time); hits.push(i); }
         });
         this.queue.push({ kind: 'step', time, step, bar, act: act.name, hits });
-        if (this.mode === 'dialogue') {
-          this.score.planBar(absoluteBar, this.params).filter(e => e.step === step).forEach(event => {
+        const authored = this.mode === 'dialogue' ? this.score.planBar(absoluteBar + this.scoreEpoch * TOTAL_BARS, this.params).filter(e => e.step === step && this.sequences?.voices[e.voice].mode !== 'user') : [];
+        const edited = (this.sequences?.eventsAt(step) || []).map((e, i) => ({ ...e, id: 'sequence-' + this.clockTick + '-' + e.voice + '-' + i, bar, absoluteBar, act: act.name }));
+        if (authored.length || edited.length) {
+          [...authored, ...edited].forEach(event => {
             if (event.silent) { this.queue.push({ ...event, time, kind: 'error' }); return; }
             const expression = event.voice === 'common'
               ? Math.max(this.params.commonLevel, (this.params.understanding / 100 - 0.72) * 1.5)
               : this.params[`${event.voice}Level`];
             // Farewell follows the score envelope, including its final silence.
-            const level = bar >= 42 && event.voice === 'common' ? this.params.commonLevel : expression;
+            const level = event.origin === 'sequence' ? 1 : bar >= 42 && event.voice === 'common' ? this.params.commonLevel : expression;
             const durationSeconds = event.duration * secondsPerBeat / 4;
             this.audio.synths[event.voice].schedule(event.pitch, time, durationSeconds, event.velocity * Math.max(0, level), event.id);
             const heard = this.memory.remember({ ...event, onsetBeat: this.tick / 4, durationBeats: event.duration / 4, intensity: event.velocity * Math.max(0, level) });
@@ -309,7 +341,7 @@
         }
         const swing = clamp(this.params.swing / 100, 0, 0.6) * 0.66;
         this.nextTime += secondsPerBeat / 4 * (this.tick % 2 === 0 ? 1 + swing : 1 - swing);
-        this.tick++;
+        this.tick++; this.clockTick++;
       }
     }
     visuals() {
@@ -317,9 +349,10 @@
       while (this.queue.length && this.queue[0].time <= now) {
         const event = this.queue.shift();
         if (event.kind === 'finish') { this.stop(); this.stoppedBeat = TOTAL_BARS * 4 - 0.0001; }
+        if (event.kind === 'act') { this.pendingDisplay = null; this.onState(); }
         this.onEvent(event);
       }
     }
   }
-  root.ZMusic = { ACTS, TOTAL_BARS, TRACKS, EASING, PATTERNS, matrix, Random, Memory, Automation, Score, Transport, trajectory, actAt, clamp, QUESTION, ANSWER, DORIAN };
+  root.ZMusic = { ACTS, TOTAL_BARS, TRACKS, EASING, PATTERNS, matrix, Random, Memory, Automation, Score, Transport, trajectory, actAt, clamp, QUESTION, ANSWER, DORIAN, inRegister, neighbour };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -64,12 +64,10 @@ test('Perspective and Understanding are independent; curves are continuous at ac
   const params = initial(), auto = new M.Automation(params); auto.manual('perspective', 100, 0); assert.equal(params.understanding, 16);
   for (const key of Object.keys(M.TRACKS)) for (const beat of [32, 72, 120, 168]) assert(Math.abs(M.trajectory(key, beat - 0.00001) - M.trajectory(key, beat)) < 0.01);
 });
-test('manual override holds 8 beats, then eases home over 4; OFF holds all parameters', () => {
-  const params = initial(), auto = new M.Automation(params); auto.manual('understanding', 100, 0);
-  auto.update(7); assert.equal(params.understanding, 100); auto.update(10); assert(params.understanding < 100 && params.understanding > M.trajectory('understanding', 10));
-  auto.update(12); assert.equal(params.understanding, M.trajectory('understanding', 12));
-  auto.toggle(false, 12); const copy = { ...params }; auto.update(150); assert.deepEqual(params, copy);
-  auto.toggle(true, 150); auto.update(150); assert.deepEqual(params, copy);
+test('manual override stays with the performer until explicit resume; OFF freezes curves', () => {
+  const params=initial(),auto=new M.Automation(params); auto.manual('understanding',100,0); auto.update(100);assert.equal(params.understanding,100);
+  auto.resume(100);auto.update(102);assert(params.understanding<100&&params.understanding>M.trajectory('understanding',102));auto.update(104);assert.equal(params.understanding,M.trajectory('understanding',104));
+  auto.toggle(false,104);const copy={...params};auto.update(150);assert.deepEqual(params,copy);auto.toggle(true,150);auto.update(150);assert.deepEqual(params,copy);
 });
 test('all five easing functions have correct endpoints and stay bounded', () => {
   Object.values(M.EASING).forEach(fn => { assert.equal(fn(0), 0); assert.equal(fn(1), 1); for (let i = 0; i <= 100; i++) assert(fn(i / 100) >= 0 && fn(i / 100) <= 1); });

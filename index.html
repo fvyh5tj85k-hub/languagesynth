@@ -9,6 +9,7 @@
   <link rel="icon" type="image/png" href="assets/star.png" />
   <link rel="stylesheet" href="styles.css" />
   <script src="music.js" defer></script>
+  <script src="interaction.js" defer></script>
   <script src="audio.js" defer></script>
   <script src="synth.js" defer></script>
 </head>
@@ -20,18 +21,21 @@
       <div class="mode-switch" role="group" aria-label="Режим исполнения"><button id="mode-manual" aria-pressed="true">MANUAL</button><button id="mode-dialogue" aria-pressed="false">DIALOGUE</button></div>
       <div class="main-transport"><button id="start-dialogue" class="button-primary">START DIALOGUE</button><button id="stop" title="Остановить все ноты, эффекты и ритм">STOP</button></div>
       <div class="conversation-tools"><button id="new-conversation">NEW CONVERSATION</button><button id="demo-preset">DEMO PRESET</button></div>
-      <div class="live-state"><span class="state-light" id="state-light"></span><span id="audio-status" role="status">READY TO LISTEN</span><span id="seed-label">SEED 240629</span></div>
+      <div class="live-state"><span class="state-light" id="state-light"></span><span id="audio-status" role="status">READY TO LISTEN</span><button id="help-toggle" aria-expanded="false" aria-controls="help-panel">HOW TO PLAY</button><span id="seed-label">SEED 240629</span></div>
     </header>
+
+    <section id="help-panel" class="help-panel" hidden aria-label="Как играть"><p><b>PLAY A PHRASE — RECEIVE AN ANSWER.</b> В MANUAL сыграйте A S D F или J K L ; и отпустите клавиши: после паузы 0,65 с другой голос ответит. AUTO ANSWER отключает ответы, REPLAY повторяет фразу, CLEAR MEMORY очищает память. Z X C V — третий голос.</p><p><b>SHAPE THE CONVERSATION.</b> UNDERSTANDING меняет сходство ответов, PERSPECTIVE — обработку. Ручной параметр остаётся за вами до RESUME AUTO. SEQUENCE редактирует 16 нотных шагов без остановки; AUTHOR возвращает партитуру. START DIALOGUE — пять актов. Выбор акта вступает со следующего такта, HOLD ACT удерживает сцену. STOP выключает всё.</p></section>
 
     <section class="conversation" aria-label="Три музыкальных персонажа">
       <section class="voice voice--english" id="voice-english" data-synth-panel="english" aria-label="English synthesizer">
         <header class="voice-title"><span>VOICE 01</span><h2>ENGLISH</h2><button class="mute" data-mute="english" aria-pressed="false" aria-label="Отключить English">MUTE</button></header>
-        <div class="artwork">
+        <div class="artwork artwork--grid">
+          <svg class="english-grid" viewBox="0 0 600 300" preserveAspectRatio="none" aria-hidden="true"><path d="M0 30H600M0 90H600M0 150H600M0 210H600M0 270H600M45 0V300M105 0V300M165 0V300M225 0V300M285 0V300M345 0V300M405 0V300M465 0V300M525 0V300M585 0V300"/><g class="grid-fragments"><rect x="45" y="0" width="30" height="60"/><rect x="105" y="210" width="60" height="30"/><rect x="405" y="30" width="60" height="60"/><rect x="525" y="240" width="60" height="30"/></g><path class="impulse-line" d="M0 192H130V176H180V192H230"/></svg>
           <img class="art art--figure" src="assets/figure.png" alt="Авторский силуэт в шляпе — английский собеседник" />
           <img class="art art--scribble" src="assets/scribble.png" alt="" />
           <img class="art art--star" src="assets/star.png" alt="" />
           <span class="character-note">THE QUESTION<br /><i>Will you hear me?</i></span>
-          <span class="voice-event" id="event-english">A SOFTER WAY TO SPEAK</span>
+          <span class="voice-event" id="event-english">A SOFTER WAY TO SPEAK</span><p class="performance-hint">PLAY A PHRASE — RECEIVE AN ANSWER.</p>
         </div>
         <div class="voice-interface" data-interface="english"></div>
       </section>
@@ -41,8 +45,7 @@
         <div class="concept-control"><label for="perspective">PERSPECTIVE <output id="perspective-value">24</output></label><input id="perspective" type="range" min="0" max="100" value="24" /><div class="range-hints"><span>ENGLISH CLEARER</span><span>JAPANESE CLEARER</span></div></div>
         <div class="concept-control understanding-control"><label for="understanding">UNDERSTANDING <output id="understanding-value">16%</output></label><input id="understanding" type="range" min="0" max="100" value="16" /><div class="range-hints"><span>APART</span><span>TOGETHER</span></div></div>
         <div class="dialogue-image"><canvas id="dialogue-visual" width="600" height="160" role="img" aria-label="Связи между нотами трёх голосов"></canvas><span id="interaction-label" role="status">A SPACE FOR AN ANSWER</span></div>
-        <div class="memory-line"><span>MEMORY</span><span id="memory-label">0 NOTES HEARD</span></div>
-        <div class="memory-traces" aria-label="Последние ноты в музыкальной памяти"><div id="memory-english"></div><div id="memory-japanese"></div></div>
+        <section class="phrase-display" aria-label="Ваша фраза и её интерпретация"><div class="memory-line"><span>YOUR PHRASE → INTERPRETATION</span><span id="memory-label">0 NOTES</span></div><div class="memory-traces"><div id="memory-english" aria-label="Исходная фраза"></div><div id="memory-japanese" aria-label="Ответ"></div></div><div class="phrase-tools"><button id="auto-answer" aria-pressed="true">AUTO ANSWER ON</button><button id="replay-phrase" disabled>REPLAY</button><button id="clear-memory">CLEAR MEMORY</button></div></section><div class="relationship-indicators"><span>ERROR <output id="error-indicator">0%</output></span><span>SYNC <output id="sync-indicator">63%</output></span><span>COMMON <output id="common-indicator">0%</output></span></div>
         <section class="voice voice--common" id="voice-common" data-synth-panel="common" aria-label="Common Language synthesizer">
           <header class="voice-title"><span>VOICE 03</span><h2>COMMON LANGUAGE</h2><button class="mute" data-mute="common" aria-pressed="false" aria-label="Отключить Common Language">MUTE</button></header>
           <p class="common-description">SOMETHING WE MAKE TOGETHER.</p>
@@ -51,8 +54,8 @@
       </section>
 
       <section class="voice voice--japanese" id="voice-japanese" data-synth-panel="japanese" aria-label="Japanese synthesizer">
-        <header class="voice-title"><span>VOICE 02</span><h2>JAPANESE</h2><button class="mute" data-mute="japanese" aria-pressed="false" aria-label="Отключить Japanese">MUTE</button></header>
-        <div class="artwork">
+        <header class="voice-title"><span>VOICE 02</span><h2><span lang="ja">日本語</span><small>JAPANESE / THE ANSWER</small></h2><button class="mute" data-mute="japanese" aria-pressed="false" aria-label="Отключить Japanese">MUTE</button></header>
+        <div class="artwork artwork--organic"><p class="vertical-script" lang="ja">あなたの声を聴く</p><p class="japanese-question"><span lang="ja">その答え</span><i>Will you understand me?</i></p>
           <img class="art art--flower" src="assets/flower.png" alt="Авторский голубой цветок — японский собеседник" />
           <img class="art art--dots" src="assets/dots.png" alt="" />
           <img class="art art--petal-left" src="assets/petal-left.png" alt="" />
@@ -66,19 +69,21 @@
 
     <section class="performance" aria-label="Ритм и развитие композиции">
       <section class="rhythm" aria-label="Драм-машина и секвенсор">
-        <header class="section-heading"><h2>RHYTHM <span>/ A SHARED PULSE</span></h2><button id="rhythm-play" aria-pressed="false">PLAY RHYTHM</button></header>
-        <div class="rhythm-tools"><label for="pattern">PATTERN<select id="pattern"><option value="auto">FOLLOW THE DIALOGUE</option><option value="silence">SILENCE</option><option value="contact">CONTACT</option><option value="conflict">CONFLICT</option><option value="together">TOGETHER</option><option value="farewell">FAREWELL</option></select></label><button id="clear-pattern">CLEAR</button><div id="rhythm-controls"></div></div>
+        <header class="section-heading"><h2>RHYTHM <span>/ A SHARED PULSE</span></h2><span class="performance-hint">EDIT THE RHYTHM WHILE PLAYING.</span><button id="rhythm-play" aria-pressed="false">PLAY RHYTHM</button></header>
+        <div class="rhythm-tools"><label for="pattern">PATTERN<select id="pattern"><option value="auto">FOLLOW THE DIALOGUE</option><option value="silence">SILENCE</option><option value="contact">CONTACT</option><option value="conflict">CONFLICT</option><option value="together">TOGETHER</option><option value="farewell">FAREWELL</option></select></label><button id="clear-pattern">CLEAR</button><button id="generate-pattern">GENERATE</button><div id="rhythm-controls"></div></div>
         <div class="sequencer-scroll"><div id="sequencer" class="sequencer" role="group" aria-label="Четыре барабана, шестнадцать шагов"></div></div>
       </section>
       <section class="score" aria-label="Таймлайн пяти актов">
         <header class="section-heading"><h2>THE CONVERSATION</h2><span id="position">01.1 / 48 BARS</span></header>
+        <p id="transition-status" class="transition-status" role="status">SHAPE THE CONVERSATION.</p>
         <div id="acts" class="acts" role="group" aria-label="Перейти к акту и начать исполнение"></div>
         <div class="timeline"><svg id="timeline" viewBox="0 0 640 100" role="img" aria-label="Кривые взаимопонимания и напряжения"><path id="understanding-curve"/><path id="tension-curve"/><line id="playhead" x1="0" x2="0" y1="0" y2="100"/><circle id="curve-position" r="4"/></svg><div class="timeline-legend"><span>UNDERSTANDING</span><span>TENSION</span><span id="clock">0:00 / ~2:00</span></div></div>
-        <div class="automation-tools"><button id="automation" aria-pressed="true">AUTOMATION ON</button><span id="override-status">CURVES WAITING</span><label class="loop-control"><input id="loop" type="checkbox" checked /> LOOP</label></div>
+        <div class="automation-tools"><button id="automation" aria-pressed="true">AUTOMATION ON</button><button id="resume-automation" title="Вернуть ручные параметры автоматической партитуре">RESUME AUTO</button><button id="hold-act" aria-pressed="false">HOLD ACT</button><span id="override-status">CURVES WAITING</span><label class="loop-control"><input id="loop" type="checkbox" checked /> LOOP</label></div>
         <div id="relationship-controls" class="relationship-controls"></div>
       </section>
+      <details id="sequence-editor" class="sequence-editor"><summary>SEQUENCE / EDIT MELODIES WHILE PLAYING</summary><div class="sequence-heading"><div id="sequence-tabs" role="group" aria-label="Выбрать голос секвенции"></div><span id="sequence-state" role="status">AUTHOR / FOLLOW THE SCORE</span></div><div class="sequence-scroll"><div id="melody-steps" class="melody-steps"></div></div><div class="sequence-actions"><button id="sequence-play">PLAY SEQUENCES</button><button id="sequence-clear">CLEAR</button><button id="sequence-generate">GENERATE</button><button id="sequence-save">SAVE</button><button id="sequence-load" disabled>LOAD</button><button id="sequence-author">AUTHOR / FOLLOW SCORE</button><span>EDIT A NOTE OR REST · CHANGES STAY YOURS</span></div><details class="reply-settings"><summary>INTERPRETATION / VARIATION / SKIPS / REPEATS</summary><div id="reply-controls"></div><div class="seed-tools"><label for="seed-entry">CONVERSATION SEED <input id="seed-entry" type="number" min="1" max="4294967295" value="240629" /></label><button id="apply-seed">APPLY SEED / RESTART</button><span id="seed-status" role="status">REPRODUCE A CONVERSATION</span></div></details></details>
     </section>
-    <footer class="master-strip"><span class="signature">ZUROKA MELYS <i> / LISTEN TO EACH OTHER.</i></span><details class="help"><summary>HOW TO PLAY</summary><p>A S D F — English · J K L ; — Japanese · Z X C V — Common Language. Удерживайте ноты для аккордов. START DIALOGUE запускает композицию; ручные ноты попадают в память. Регулятор удерживает ваше значение 8 долей и возвращается к кривой за 4 доли. Кнопки актов переходят к выбранной сцене. STOP выключает всё. Пробел — запуск / остановка. Звук включается после вашего действия.</p></details><div class="master-range" id="master-controls"></div><div class="meters"><label>LEFT<meter id="meter-left" min="0" max="1" value="0"></meter></label><label>RIGHT<meter id="meter-right" min="0" max="1" value="0"></meter></label></div></footer>
+    <footer class="master-strip"><span class="signature">ZUROKA MELYS <i> / LISTEN TO EACH OTHER.</i></span><div id="pan-map" class="pan-map" aria-label="Расположение голосов в стереополе"><span>L</span><span>C</span><span>R</span><i data-pan="english" title="English">E</i><i data-pan="common" title="Common Language">C</i><i data-pan="japanese" title="Japanese">J</i></div><div class="master-range" id="master-controls"></div><div class="meters"><label>LEFT<meter id="meter-left" min="0" max="1" value="0"></meter></label><label>RIGHT<meter id="meter-right" min="0" max="1" value="0"></meter></label></div></footer>
     <noscript>Для работы инструмента включите JavaScript в браузере.</noscript>
   </main>
 </body>

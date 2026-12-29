@@ -87,7 +87,8 @@
     }
     update(params) {
       const dirty = this.name === 'english' ? params.perspective / 100 : this.name === 'japanese' ? 1 - params.perspective / 100 : 0.55;
-      const amount = (0.25 + params.colour / 100 * 1.2) * dirty;
+      const conflict = 0.8 + (1 - params.understanding / 100) * 0.4;
+      const amount = (0.25 + params.colour / 100 * 1.2) * dirty * conflict;
       const effective = Object.fromEntries(Object.entries(this.settings.effects).map(([k, v]) => [k, Math.min(1, v * amount)]));
       const cutoff = Math.max(450, this.settings.cutoff * (0.35 + params.filter / 100 * 0.65) * (1 - dirty * 0.55));
       this.effects.setAmounts(effective, cutoff, params.bpm);
@@ -157,6 +158,13 @@
         } catch (_) { /* A completed source may await its ended event. */ }
       });
       this.voices.clear();
+    }
+    cancelPrefix(prefix) {
+      const now = this.context.currentTime;
+      this.events.forEach(voice => {
+        if (!voice.id?.startsWith(prefix)) return;
+        try { hold(voice.envelope.gain, now, this.levelAt(voice, now)); voice.envelope.gain.linearRampToValueAtTime(0, now + 0.015); voice.oscillator.stop(now + 0.02); } catch (_) { /* Already ended. */ }
+      });
     }
     resetEffects() {
       // Called behind the closed master gate: no old delay or reverb survives.

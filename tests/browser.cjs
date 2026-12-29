@@ -5,7 +5,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { chromium } = require(process.env.ZUROKA_PLAYWRIGHT || 'playwright');
 (async () => {
-  const browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
+  const browser = await chromium.launch({ headless: true, args: ["--disable-gpu"], ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const errors = [], results = [], layouts = [];
   page.on('pageerror', e => errors.push(e.message));
@@ -89,7 +89,7 @@ const { chromium } = require(process.env.ZUROKA_PLAYWRIGHT || 'playwright');
       assert(await page.evaluate(() => Zuroka.transport.automation.overrides.has('understanding')));
     });
     await check('all five act jumps / mute / NEW CONVERSATION / preset restore', async () => {
-      for (let i = 0; i < 5; i++) { await page.locator(`[data-act="${i}"]`).click(); await page.waitForTimeout(130); assert.equal(await page.evaluate(() => ZMusic.actAt(Zuroka.transport.position()).name), ['SILENCE', 'CONTACT', 'CONFLICT', 'UNDERSTANDING', 'FAREWELL'][i]); }
+      for (let i = 0; i < 5; i++) { await page.locator(`[data-act="${i}"]`).click(); await page.waitForFunction(expected => ZMusic.actAt(Zuroka.transport.position()).name === expected, ['SILENCE', 'CONTACT', 'CONFLICT', 'UNDERSTANDING', 'FAREWELL'][i], { timeout: 4000 }); }
       await page.locator('[data-mute=japanese]').click(); await page.waitForTimeout(250); assert((await page.evaluate(() => Zuroka.audio.synths.japanese.output.gain.value)) < 0.002);
       const before = await page.evaluate(() => Zuroka.seed); await page.locator('#new-conversation').click(); assert.notEqual(await page.evaluate(() => Zuroka.seed), before);
       await page.locator('#demo-preset').click(); assert.equal(await page.evaluate(() => Zuroka.seed), 240629); assert.equal(await page.evaluate(() => Zuroka.params.bpm), 96); assert.equal(await page.evaluate(() => Zuroka.transport.loop), true);
@@ -101,6 +101,70 @@ const { chromium } = require(process.env.ZUROKA_PLAYWRIGHT || 'playwright');
     });
     await check('LOOP OFF stops at end of Farewell', async () => {
       await page.locator('#loop').uncheck(); await page.evaluate(() => { Zuroka.start(47); }); await page.waitForTimeout(3000); assert.equal(await page.evaluate(() => Zuroka.transport.playing), false);
+    });
+    await check('distinct visual grammars remain different in grayscale', async () => {
+      await page.locator('#demo-preset').click();
+      const grammar=await page.evaluate(()=>({rect:getComputedStyle(document.querySelector('#voice-english .key')).borderRadius,organic:getComputedStyle(document.querySelector('#voice-japanese .key')).borderRadius,vertical:getComputedStyle(document.querySelector('.vertical-script')).writingMode,dials:document.querySelectorAll('#voice-japanese .control--dial').length}));
+      assert.notEqual(grammar.rect,grammar.organic);assert.equal(grammar.vertical,'vertical-rl');assert.equal(grammar.dials,9);
+      await page.evaluate(()=>document.body.style.filter='grayscale(1)');await page.screenshot({path:'/private/tmp/zuroka-final-grayscale.png'});await page.evaluate(()=>document.body.style.filter='');
+    });
+    await check('manual English phrase gets a direct high-U Japanese answer and common harmony', async () => {
+      await page.evaluate(()=>{Zuroka.setParam('understanding',100);Zuroka.setParam('misunderstanding',100)});
+      for(const key of ['a','d','f']){await page.keyboard.down(key);await page.waitForTimeout(90);await page.keyboard.up(key);await page.waitForTimeout(80)}
+      await page.waitForTimeout(1500);
+      assert.deepEqual(await page.evaluate(()=>Zuroka.exchange.lastOutput.map(e=>e.pitch)),[72,76,79]);
+      assert(await page.evaluate(()=>Zuroka.transport.audit.some(e=>e.voice==='common'&&e.source==='common-language')));
+      assert.equal(await page.evaluate(()=>Zuroka.transport.playing),false);
+    });
+    await check('reverse Japanese phrase is interpreted by English; AUTO ANSWER OFF and REPLAY work', async () => {
+      await page.locator('#clear-memory').click();
+      for(const key of ['j','k','l']){await page.keyboard.down(key);await page.waitForTimeout(80);await page.keyboard.up(key);await page.waitForTimeout(60)}
+      await page.waitForTimeout(1500);assert.deepEqual(await page.evaluate(()=>Zuroka.exchange.lastOutput.map(e=>e.pitch)),[57,60,62]);
+      await page.locator('#auto-answer').click();await page.locator('#replay-phrase').click();await page.waitForTimeout(1400);
+      assert.equal(await page.evaluate(()=>Zuroka.exchange.jobs.some(e=>e.origin==='interpretation')),false);
+      await page.locator('#clear-memory').click();assert.equal(await page.evaluate(()=>Zuroka.exchange.lastInput.length),0);
+    });
+    await check('low Understanding audibly scheduled interpretation differs from the original contour', async () => {
+      await page.locator('#demo-preset').click();await page.evaluate(()=>{Zuroka.setParam('understanding',0);Zuroka.setParam('misunderstanding',100);Zuroka.setParam('variation',100);Zuroka.setParam('skipChance',100);Zuroka.setParam('repeatChance',100)});
+      for(const key of ['a','d','f']){await page.keyboard.down(key);await page.waitForTimeout(80);await page.keyboard.up(key);await page.waitForTimeout(70)}
+      await page.waitForTimeout(1300);
+      assert(await page.evaluate(()=>Zuroka.exchange.lastOutput.some(e=>e.error)||Zuroka.exchange.lastOutput.length!==3));
+    });
+    await check('three 16-step melody editors change audio while the same transport runs', async () => {
+      await page.locator('#stop').click();await page.locator('[data-sequence-voice=english]').click();await page.locator('[data-melody-step="0"]').selectOption('67');await page.locator('#sequence-play').click();
+      const timer=await page.evaluate(()=>Zuroka.transport.timer);
+      await page.locator('[data-melody-step="4"]').selectOption('64');
+      await page.locator('[data-sequence-tab=japanese]').click();await page.locator('[data-melody-step="0"]').selectOption('69');
+      await page.locator('[data-sequence-tab=common]').click();await page.locator('[data-melody-step="0"]').selectOption('50');
+      await page.waitForTimeout(2800);assert.equal(await page.evaluate(()=>Zuroka.transport.timer),timer);
+      assert.deepEqual(await page.evaluate(()=>['english','japanese','common'].map(v=>Zuroka.transport.audit.some(e=>e.origin==='sequence'&&e.voice===v))),[true,true,true]);
+      await page.locator('#sequence-save').click();await page.locator('#sequence-clear').click();assert(await page.evaluate(()=>Zuroka.sequences.voices.common.steps.every(p=>p===null)));
+      await page.locator('#sequence-load').click();assert.equal(await page.evaluate(()=>Zuroka.sequences.voices.common.steps[0]),50);
+      await page.locator('#sequence-generate').click();assert(await page.evaluate(()=>Zuroka.sequences.valid('common',Zuroka.sequences.voices.common.steps)));
+      await page.locator('#sequence-author').click();assert.equal(await page.evaluate(()=>Zuroka.sequences.voices.common.mode),'author');
+      await page.locator('#stop').click();await page.locator('#sequence-editor').evaluate(el=>el.open=false);
+    });
+    await check('radial Japanese control changes real volume with pointer drag', async () => {
+      const input=page.locator('#japanese-volume');const box=await input.boundingBox(),before=await page.evaluate(()=>Zuroka.voices.japanese.volume);
+      await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();await page.mouse.move(box.x+box.width/2,box.y+box.height/2-25,{steps:5});await page.mouse.up();
+      assert((await page.evaluate(()=>Zuroka.voices.japanese.volume))>before+0.1);
+    });
+    await check('act request is quantized, preserves held notes and FX, HOLD and CONTINUE keep one timer', async () => {
+      await page.locator('#demo-preset').click();await page.locator('#start-dialogue').click();await page.keyboard.down('a');await page.waitForTimeout(100);
+      await page.evaluate(()=>{window.savedFx=Zuroka.audio.synths.english.effects;window.savedTimer=Zuroka.transport.timer});
+      await page.locator('[data-act="2"]').click();await page.waitForFunction(()=>document.querySelector('#transition-status').textContent.includes('NEXT BAR'),null,{timeout:1000});
+      await page.waitForFunction(()=>ZMusic.actAt(Zuroka.transport.position()).name==='CONFLICT',null,{timeout:4000});
+      assert(await page.evaluate(()=>Zuroka.audio.synths.english.effects===savedFx&&Zuroka.transport.timer===savedTimer&&Zuroka.audio.synths.english.voices.has(60)));
+      await page.keyboard.up('a');await page.locator('#hold-act').click();assert.equal(await page.evaluate(()=>Zuroka.transport.holding),true);await page.locator('#hold-act').click();assert.equal(await page.evaluate(()=>Zuroka.transport.holding),false);
+      await page.locator('#understanding').evaluate(el=>{el.value=91;el.dispatchEvent(new Event('input',{bubbles:true}))});await page.waitForTimeout(400);assert.equal(await page.evaluate(()=>Zuroka.params.understanding),91);
+      await page.locator('#resume-automation').click();assert.equal(await page.evaluate(()=>Zuroka.transport.automation.overrides.get('understanding').sticky),undefined);
+      await page.locator('#generate-pattern').click();assert.equal(await page.evaluate(()=>Zuroka.transport.patternMode),'user');
+      await page.locator('#stop').click();await page.waitForTimeout(300);assert(await page.evaluate(()=>Zuroka.audio.master.levels().every(v=>v<0.00001)));
+    });
+    await check('saved pattern is available after page reload; HELP is in normal layout', async () => {
+      await page.reload();await page.locator('[data-sequence-voice=common]').click();assert.equal(await page.locator('#sequence-load').isEnabled(),true);await page.locator('#sequence-load').click();assert.equal(await page.evaluate(()=>Zuroka.sequences.voices.common.steps[0]),50);
+      await page.locator('#help-toggle').click();assert.equal(await page.locator('#help-panel').isVisible(),true);await page.locator('#help-toggle').click();await page.locator('.reply-settings').evaluate(el=>el.open=true);await page.locator('#seed-entry').fill('12345');await page.locator('#apply-seed').click();assert.equal(await page.evaluate(()=>Zuroka.seed),12345);
+      await page.locator('#sequence-editor').evaluate(el=>el.open=false);
     });
     await check('no console exceptions', async () => assert.deepEqual(errors, []));
     console.log(JSON.stringify({ passed: results.length, layouts, errors }, null, 2));
